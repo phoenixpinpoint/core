@@ -1,47 +1,55 @@
-﻿param([string]$Configuration = "Release")
+param([string]$Configuration = "Release")
 
 $ErrorActionPreference = "Stop"
 $Root      = $PSScriptRoot
-$DistRoot  = Join-Path $Root "dist"
-$DistDir   = Join-Path $DistRoot "fiveprs"
-$CoreZip   = Join-Path $DistRoot "fiveprs.zip"
+$BuildRoot  = Join-Path $Root "build"
+$ResourceDir   = Join-Path $BuildRoot "fiveprs"
+$CoreZip   = Join-Path $BuildRoot "fiveprs.zip"
 
 function Info($msg) { Write-Host "[FivePRS] $msg" -ForegroundColor Cyan }
 function Ok($msg)   { Write-Host "[FivePRS] $msg" -ForegroundColor Green }
 function Warn($msg) { Write-Host "[FivePRS] WARNING: $msg" -ForegroundColor Yellow }
 
-# 1. Clean dist
-Info "Cleaning previous dist..."
-if (Test-Path -LiteralPath $DistRoot) { Remove-Item -LiteralPath $DistRoot -Recurse -Force }
+$dotnet = Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $dotnet) {
+    $dotnet = Join-Path ([IO.Path]::GetTempPath()) "FivePRS-dotnet-8.0.428\dotnet.exe"
+    if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
+        throw "The .NET 8 SDK was not found. Install it and reopen PowerShell before publishing."
+    }
+}
+
+# 1. Clean previous build output
+Info "Cleaning previous build output..."
+if (Test-Path -LiteralPath $BuildRoot) { Remove-Item -LiteralPath $BuildRoot -Recurse -Force }
 $BinRoot = Join-Path $Root "bin"
 if (Test-Path -LiteralPath $BinRoot) { Remove-Item -LiteralPath $BinRoot -Recurse -Force }
-$null = New-Item -ItemType Directory -Path "$DistDir\client"
-$null = New-Item -ItemType Directory -Path "$DistDir\server"
-$null = New-Item -ItemType Directory -Path "$DistDir\plugins"
-$null = New-Item -ItemType Directory -Path "$DistDir\callouts"
-$null = New-Item -ItemType Directory -Path "$DistDir\apps"
+$null = New-Item -ItemType Directory -Path "$ResourceDir\client"
+$null = New-Item -ItemType Directory -Path "$ResourceDir\server"
+$null = New-Item -ItemType Directory -Path "$ResourceDir\plugins"
+$null = New-Item -ItemType Directory -Path "$ResourceDir\callouts"
+$null = New-Item -ItemType Directory -Path "$ResourceDir\apps"
 
 # 2. Build
 Info "Building ($Configuration)..."
-dotnet build "$Root\FivePRS.sln" -c $Configuration --nologo
+& $dotnet build "$Root\FivePRS.sln" -c $Configuration --nologo
 if ($LASTEXITCODE -ne 0) { Write-Error "Build failed."; exit 1 }
 
 # 3. Copy fxmanifest, license, readme + config
-Copy-Item "$Root\fxmanifest.lua" "$DistDir\fxmanifest.lua"
-Copy-Item "$Root\LICENSE" "$DistDir\LICENSE"
-Copy-Item "$Root\README.md" "$DistDir\README.md"
-Copy-Item "$Root\CHANGELOG.md" "$DistDir\CHANGELOG.md"
+Copy-Item "$Root\fxmanifest.lua" "$ResourceDir\fxmanifest.lua"
+Copy-Item "$Root\LICENSE" "$ResourceDir\LICENSE"
+Copy-Item "$Root\README.md" "$ResourceDir\README.md"
+Copy-Item "$Root\CHANGELOG.md" "$ResourceDir\CHANGELOG.md"
 
 Info "Copying config files..."
 if (Test-Path "$Root\config") {
-    Copy-Item -Recurse "$Root\config" "$DistDir\config"
+    Copy-Item -Recurse "$Root\config" "$ResourceDir\config"
 } else {
-    Warn "config/ folder not found — server will use built-in defaults."
+    Warn "config/ folder not found. The server will use built-in defaults."
 }
 
 Info "Copying NUI files..."
-Copy-Item -Recurse "$Root\nui" "$DistDir\nui"
-Copy-Item -Recurse "$Root\scripts" "$DistDir\scripts"
+Copy-Item -Recurse "$Root\nui" "$ResourceDir\nui"
+Copy-Item -Recurse "$Root\scripts" "$ResourceDir\scripts"
 
 # 4-5. Copy the shipped binaries. Only the files listed here are packaged; a new or missing
 # file stops the build so every dependency change is a deliberate decision.
@@ -76,8 +84,8 @@ function Copy-Shipped($name, $from, $to, $files) {
     $files | ForEach-Object { Copy-Item (Join-Path $from $_) -Destination $to }
 }
 
-Copy-Shipped "client" "$Root\bin\client" "$DistDir\client" $ClientFiles
-Copy-Shipped "server" "$Root\bin\server" "$DistDir\server" $ServerFiles
+Copy-Shipped "client" "$Root\bin\client" "$ResourceDir\client" $ClientFiles
+Copy-Shipped "server" "$Root\bin\server" "$ResourceDir\server" $ServerFiles
 
 # 6. Drop READMEs into plugins/, callouts/ and apps/
 @(
@@ -97,7 +105,7 @@ Copy-Shipped "server" "$Root\bin\server" "$DistDir\server" $ServerFiles
 "  - Subclass BaseScript for any systems you need",
 "  - Build as a net452 Class Library named <Name>.net.dll",
 "  - Drop the output DLL here and restart fiveprs"
-) | Set-Content "$DistDir\plugins\README.txt" -Encoding ASCII
+) | Set-Content "$ResourceDir\plugins\README.txt" -Encoding ASCII
 
 @(
 "FivePRS Callouts Folder",
@@ -116,7 +124,7 @@ Copy-Shipped "server" "$Root\bin\server" "$DistDir\server" $ServerFiles
 "  - Subclass CalloutBase and annotate with [CalloutInfo(Name, Dept, Weight)]",
 "  - Build as a net452 Class Library named <Name>.net.dll",
 "  - Drop the output DLL here and restart fiveprs - no core recompile needed"
-) | Set-Content "$DistDir\callouts\README.txt" -Encoding ASCII
+) | Set-Content "$ResourceDir\callouts\README.txt" -Encoding ASCII
 
 @(
 "FivePRS Apps Folder",
@@ -135,21 +143,21 @@ Copy-Shipped "server" "$Root\bin\server" "$DistDir\server" $ServerFiles
 "",
 "Apps can also come from any resource with exports.fiveprs:registerApp.",
 "See the FivePRS README for both."
-) | Set-Content "$DistDir\apps\README.txt" -Encoding ASCII
+) | Set-Content "$ResourceDir\apps\README.txt" -Encoding ASCII
 
 # 7. Verify fxmanifest references (skip comments and wildcard globs)
 Info "Verifying manifest references..."
 $missing = @()
-$activeLines = Get-Content "$DistDir\fxmanifest.lua" | Where-Object { $_ -notmatch "^\s*--" }
+$activeLines = Get-Content "$ResourceDir\fxmanifest.lua" | Where-Object { $_ -notmatch "^\s*--" }
 $manifestContent = $activeLines -join "`n"
 $refs = [regex]::Matches($manifestContent, "(client|server)/[^'*\n]+\.dll") |
     ForEach-Object { $_.Value -replace "/", "\" }
 foreach ($ref in $refs) {
-    $full = Join-Path $DistDir $ref
+    $full = Join-Path $ResourceDir $ref
     if (-not (Test-Path $full)) { $missing += $ref }
 }
 if ($missing.Count -gt 0) {
-    Warn "Files referenced in fxmanifest.lua but missing from dist:"
+    Warn "Files referenced in fxmanifest.lua but missing from the package:"
     $missing | ForEach-Object { Write-Host "   MISSING: $_" -ForegroundColor Red }
 } else {
     Ok "All manifest references satisfied."
@@ -175,14 +183,14 @@ function New-ResourceZip($sourceDir, $zipPath) {
     }
 }
 
-New-ResourceZip $DistDir $CoreZip
+New-ResourceZip $ResourceDir $CoreZip
 
 # 9. Summary
-$fileCount = (Get-ChildItem -LiteralPath $DistDir -Recurse -File).Count
+$fileCount = (Get-ChildItem -LiteralPath $ResourceDir -Recurse -File).Count
 $coreMB    = [math]::Round((Get-Item -LiteralPath $CoreZip).Length / 1MB, 2)
 
 Write-Host ""
-Ok "Core   -> $DistDir ($fileCount files)"
+Ok "Core   -> $ResourceDir ($fileCount files)"
 Ok "Zipped -> $CoreZip (~${coreMB} MB)"
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Yellow

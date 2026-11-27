@@ -23,7 +23,7 @@ Optional official addons (a loading screen, Discord rich presence and a Notes ap
 To update, see [Updates](#updates): FivePRS tells you when a new release is out and can download it for you. What changed in each release is in the [changelog](CHANGELOG.md).
 
 ### Building from source
-On Windows, run `publish.ps1` to build everything and package `dist/fiveprs.zip`. Run the tests with `dotnet test`.
+On Windows, run `.\publish.ps1` to build everything and publish the FiveM resource to `build/fiveprs/` and `build/fiveprs.zip`. Run the tests with `dotnet test`.
 
 Before a release, run `tools/smoke/smoke.ps1` with Docker running and `FIVEPRS_LICENSE_KEY` set to a Cfx.re server key. It starts the package on a real Linux FXServer with SQLite, then with MySQL (MariaDB and oxmysql), and fails if FivePRS doesn't come online or the server crashes. Add `-Build` to rebuild first.
 
