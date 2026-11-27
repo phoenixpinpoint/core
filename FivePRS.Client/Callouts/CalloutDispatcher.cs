@@ -18,8 +18,8 @@ namespace FivePRS.Client.Callouts
 
         private const int RegistrationBatchSize = 5;
 
-        internal static volatile bool AcceptPressed;
-        internal static volatile bool DeclinePressed;
+        private static volatile bool AcceptPressed;
+        private static volatile bool DeclinePressed;
         internal static volatile bool EndCalloutPressed;
 
         public static CalloutData? PendingOffer { get; private set; }
@@ -28,8 +28,17 @@ namespace FivePRS.Client.Callouts
 
         public static event Action? StateChanged;
 
-        public static void AcceptOffer() => AcceptPressed = true;
-        public static void DeclineOffer() => DeclinePressed = true;
+        public static void AcceptOffer()
+        {
+            if (PendingOffer is not null && API.GetGameTimer() < PendingOfferExpiresAt)
+                AcceptPressed = true;
+        }
+
+        public static void DeclineOffer()
+        {
+            if (PendingOffer is not null && API.GetGameTimer() < PendingOfferExpiresAt)
+                DeclinePressed = true;
+        }
         public static void EndActiveCall() => EndCalloutPressed = true;
 
         private static void SetOffer(CalloutData? offer, int expiresAt)
@@ -163,7 +172,7 @@ namespace FivePRS.Client.Callouts
             DeclinePressed = false;
 
             SetOffer(callout.Data, API.GetGameTimer() + ConfigManager.Settings.AcceptWindowSeconds * 1000);
-            var accepted = await RunAcceptWindowAsync(ct);
+            var accepted = await RunAcceptWindowAsync(PendingOfferExpiresAt, ct);
             SetOffer(null, 0);
 
             previewBlip?.Delete();
@@ -235,10 +244,8 @@ namespace FivePRS.Client.Callouts
         private static void Respond(string callId, OfferResponse response, Vector3 location) =>
             ClientEvents.TriggerServer(EventNames.ServerCalloutResponse, callId, (int)response, location.X, location.Y, location.Z);
 
-        private static async Task<bool> RunAcceptWindowAsync(CancellationToken ct)
+        private static async Task<bool> RunAcceptWindowAsync(int end, CancellationToken ct)
         {
-            var end = API.GetGameTimer() + ConfigManager.Settings.AcceptWindowSeconds * 1000;
-
             while (!ct.IsCancellationRequested)
             {
                 if (AcceptPressed) return true;

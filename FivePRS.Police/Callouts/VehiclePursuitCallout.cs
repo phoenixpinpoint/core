@@ -141,10 +141,12 @@ namespace FivePRS.Police.Callouts
 
             API.SetDriverAggressiveness(_driver.Handle, 1.0f);
             API.SetDriverAbility(_driver.Handle, 1.0f);
+            // Copy the vector so FiveM can verify the component reads.
+            var fleeDestination = _fleeDest;
             API.TaskVehicleDriveToCoordLongrange(
                 _driver.Handle,
                 _car.Handle,
-                _fleeDest.X, _fleeDest.Y, _fleeDest.Z,
+                fleeDestination.X, fleeDestination.Y, fleeDestination.Z,
                 45f,
                 786603,
                 3f);

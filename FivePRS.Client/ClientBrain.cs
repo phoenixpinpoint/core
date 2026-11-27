@@ -41,11 +41,11 @@ namespace FivePRS.Client
 
             API.RegisterCommand(KeyCommands.Accept, new Action<int, List<object>, string>((_, __, ___) =>
             {
-                CalloutDispatcher.AcceptPressed = true;
+                CalloutDispatcher.AcceptOffer();
             }), false);
             API.RegisterCommand(KeyCommands.Decline, new Action<int, List<object>, string>((_, __, ___) =>
             {
-                CalloutDispatcher.DeclinePressed = true;
+                CalloutDispatcher.DeclineOffer();
             }), false);
             API.RegisterCommand(KeyCommands.EndCall, new Action<int, List<object>, string>((_, __, ___) =>
             {

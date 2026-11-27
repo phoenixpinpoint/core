@@ -52,7 +52,8 @@ namespace FivePRS.Fire.Callouts
             while (Vector3.Distance(Game.PlayerPed.Position, _location) > IgniteDistance)
                 await Timing.WaitAsync(1_000, ct);
 
-            if (!FireScene.TryGround(_location.X, _location.Y, Game.PlayerPed.Position.Z, out var center))
+            var location = _location;
+            if (!FireScene.TryGround(location.X, location.Y, Game.PlayerPed.Position.Z, out var center))
             {
                 ClientBrain.ShowNotification($"~b~{Data.Name}~w~ | False alarm. The smoke was from a controlled burn.");
                 FireReport.Draft(Data, _location,
