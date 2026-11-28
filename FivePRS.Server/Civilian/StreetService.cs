@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FivePRS.Core.Civilian;
 using FivePRS.Core.Police;
@@ -16,6 +18,7 @@ namespace FivePRS.Server.Civilian
 
         private readonly CivilianStore _store;
         private readonly LookupService _lookup;
+        private readonly SemaphoreSlim[] _plateLocks = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
         public StreetService(CivilianStore store, LookupService lookup)
         {
@@ -34,12 +37,24 @@ namespace FivePRS.Server.Civilian
 
         public async Task<(LookupResult? Result, string? Error)> PlateAsync(string? plate, string? model, StreetPerson? driver)
         {
-            if (!CivilianRules.TryNormalizePlate(plate, out var normalized)) return (null, "That plate can't be read.");
+            var error = await PreparePlateAsync(plate, model, driver);
+            return error is not null ? (null, error) : await _lookup.SearchByPlateAsync(plate);
+        }
 
-            if (await _store.GetVehicleByPlateAsync(normalized) is null && !(_lookup.ExternalPlate is not null && await _lookup.ExternalPlate(normalized)))
+        public async Task<string?> PreparePlateAsync(string? plate, string? model, StreetPerson? driver)
+        {
+            if (!CivilianRules.TryNormalizePlate(plate, out var normalized)) return "That plate can't be read.";
+
+            var gate = _plateLocks[(StringComparer.Ordinal.GetHashCode(normalized) & int.MaxValue) % _plateLocks.Length];
+            await gate.WaitAsync();
+            try
             {
+                if (await _store.GetVehicleByPlateAsync(normalized) is not null ||
+                    (_lookup.ExternalPlate is not null && await _lookup.ExternalPlate(normalized)))
+                    return null;
+
                 var vehicle = StreetProfiles.Vehicle(normalized);
-                if (!vehicle.Registered) return (null, $"No registration found for {normalized}.");
+                if (!vehicle.Registered) return $"No registration found for {normalized}.";
 
                 var owner = vehicle.DriverIsOwner && driver is not null
                     ? driver
@@ -52,9 +67,12 @@ namespace FivePRS.Server.Civilian
                     Model       = NormalizeModel(model),
                     Status      = vehicle.Stolen ? VehicleStatus.Stolen : VehicleStatus.Valid,
                 });
+                return null;
             }
-
-            return await _lookup.SearchByPlateAsync(normalized);
+            finally
+            {
+                gate.Release();
+            }
         }
 
         private async Task<int> GetOrCreateAsync(StreetPerson person)

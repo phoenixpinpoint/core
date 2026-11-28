@@ -140,6 +140,24 @@ namespace FivePRS.Tests
         }
 
         [Fact]
+        public async Task PreparePlate_ConcurrentLookups_CreateOneSearchableRegistration()
+        {
+            var plate = Enumerable.Range(0, 1000).Select(i => $"PRE{i}")
+                .First(p => StreetProfiles.Vehicle(p) is { Registered: true, DriverIsOwner: true, Stolen: false });
+            var driver = StreetProfiles.Person(42, false);
+
+            Assert.Null(await _database.Store.GetVehicleByPlateAsync(plate));
+            var results = await Task.WhenAll(
+                _street.PreparePlateAsync(plate.ToLowerInvariant(), "Sultan", driver),
+                _street.PreparePlateAsync(plate, "Sultan", driver));
+
+            Assert.All(results, error => Assert.Null(error));
+            var registration = await _database.Store.GetVehicleByPlateAsync(plate);
+            Assert.NotNull(registration);
+            Assert.Single(await _database.Store.GetVehiclesAsync(registration!.CharacterId));
+        }
+
+        [Fact]
         public async Task Plate_ParkedVehicle_UsesProfileOwner()
         {
             var plate   = Enumerable.Range(0, 1000).Select(i => $"PK{i}").First(p => StreetProfiles.Vehicle(p) is { Registered: true, DriverIsOwner: true });

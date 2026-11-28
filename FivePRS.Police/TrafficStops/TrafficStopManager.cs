@@ -24,8 +24,8 @@ namespace FivePRS.Police.TrafficStops
     {
         private const float TargetRange = 30f;
         private const float TargetCone = 0.85f;
-        private const float PedestrianRange = 2.5f;
-        private const float PedestrianCone = 0.5f;
+        private const float PedestrianRange = 3f;
+        private const float PedestrianCone = 0.25f;
         private const float TalkRange = 3f;
         private const float MenuRange = 4.5f;
         private const float AbandonRange = 150f;
@@ -165,6 +165,7 @@ namespace FivePRS.Police.TrafficStops
             _vehicleCandidate = null;
             _stop = new TrafficStop(driver, vehicle, StreetIdentity.SeedFor(driver));
             _stop.PullOver();
+            ClientEvents.TriggerServer(EventNames.ServerPrepareStopPlate, _stop.Plate, _stop.Model, _stop.Seed, _stop.Female);
 
             ClientBrain.ShowNotification($"Pulling over the ~y~{_stop.Model}~w~, plate ~y~{_stop.Plate}~w~.", Subject);
             TerminalApps.NotifyChanged();
@@ -227,6 +228,8 @@ namespace FivePRS.Police.TrafficStops
 
                     if (distance > (stop.IsVehicleStop && stop.DriverInVehicle ? VehicleEscapeRange : FootEscapeRange))
                         await EndAsync(false, "~r~The suspect got away.");
+                    else
+                        await stop.UpdateFootFlightAsync();
                     break;
 
                 case StopPhase.Stopped:
@@ -252,8 +255,9 @@ namespace FivePRS.Police.TrafficStops
             var stop = _stop;
             if (stop is null)
             {
-                var ped = _pedestrianCandidate;
-                return ped is not null && DistanceTo(ped) <= TalkRange && StartPedestrianStop(ped);
+                if (!OnDutyAsPolice) return false;
+                var ped = FindPedestrian();
+                return ped is not null && StartPedestrianStop(ped);
             }
 
             if (stop.Phase != StopPhase.Stopped || !stop.IsValid) return false;
@@ -262,8 +266,6 @@ namespace FivePRS.Police.TrafficStops
             OpenMenu(stop);
             return true;
         }
-
-        private static float DistanceTo(Ped ped) => ped.Exists() ? Vector3.Distance(Game.PlayerPed.Position, ped.Position) : float.MaxValue;
 
         private static void OpenMenu(TrafficStop stop) =>
             CompactMenu.Open(() => StopPage(stop), () =>

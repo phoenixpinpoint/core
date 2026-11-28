@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using CitizenFX.Core;
@@ -28,6 +28,7 @@ namespace FivePRS.Client.Arrest
         private const string OfficerAnimClip = "a_uncuff";
 
         private static readonly HashSet<int> _registeredSuspects = new();
+        private static bool _removingOccupant;
 
         public static Ped?       CuffedPed  { get; private set; }
         public static ArrestState State     { get; private set; } = ArrestState.None;
@@ -80,7 +81,6 @@ namespace FivePRS.Client.Arrest
         {
             var player = Game.PlayerPed;
 
-            player.Task.TurnTo(suspect);
             suspect.Task.TurnTo(player);
             await BaseScript.Delay(400);
 
@@ -88,7 +88,8 @@ namespace FivePRS.Client.Arrest
             await player.Task.PlayAnimation(OfficerAnimDict, OfficerAnimClip,
                 blendInSpeed:  8f, blendOutSpeed: -8f,
                 duration:      1_500,
-                flags:         AnimationFlags.UpperBodyOnly | AnimationFlags.AllowRotation,
+                flags:         AnimationFlags.UpperBodyOnly | AnimationFlags.AllowRotation |
+                               AnimationFlags.CancelableWithMovement,
                 playbackRate:  1f);
 
             suspect.Task.ClearAll();
@@ -178,6 +179,87 @@ namespace FivePRS.Client.Arrest
 
             Log.Debug($"Suspect placed in vehicle {vehicle.Handle}.");
             return true;
+        }
+
+        public static async Task RemoveNearbyOccupantAsync()
+        {
+            if (_removingOccupant) return;
+
+            var officer = Game.PlayerPed;
+            Ped? occupant = null;
+            var nearestDistance = CuffRangeM;
+            foreach (var ped in World.GetAllPeds())
+            {
+                if (!ped.Exists() || ped.IsPlayer || ped.IsDead || !ped.IsInVehicle()) continue;
+
+                var distance = Vector3.Distance(officer.Position, ped.Position);
+                if (distance >= nearestDistance) continue;
+
+                occupant = ped;
+                nearestDistance = distance;
+            }
+
+            var vehicle = occupant?.CurrentVehicle;
+            if (occupant is null || vehicle is null || !vehicle.Exists())
+            {
+                ClientBrain.ShowNotification("~r~No NPC occupant within reach.");
+                return;
+            }
+
+            if (vehicle.Speed > 1f)
+            {
+                ClientBrain.ShowNotification("~r~Stop the vehicle before pulling anyone out.");
+                return;
+            }
+
+            _removingOccupant = true;
+            try
+            {
+                for (var attempt = 0; attempt < 10 && !API.NetworkHasControlOfEntity(occupant.Handle); attempt++)
+                {
+                    API.NetworkRequestControlOfEntity(occupant.Handle);
+                    await BaseScript.Delay(50);
+                }
+
+                if (!occupant.Exists() || occupant.IsDead || !vehicle.Exists() ||
+                    !occupant.IsInVehicle(vehicle) || vehicle.Speed > 1f || officer.IsInVehicle() ||
+                    Vector3.Distance(officer.Position, occupant.Position) > CuffRangeM)
+                    return;
+
+                if (!API.NetworkHasControlOfEntity(occupant.Handle))
+                {
+                    ClientBrain.ShowNotification("~r~Couldn't take control of the occupant. Try again.");
+                    return;
+                }
+
+                API.ClearPedTasksImmediately(occupant.Handle);
+                occupant.Task.LeaveVehicle(LeaveVehicleFlags.WarpOut);
+                for (var attempt = 0; attempt < 20 && occupant.Exists() && occupant.IsInVehicle(vehicle); attempt++)
+                    await BaseScript.Delay(50);
+
+                if (!occupant.Exists() || occupant.IsDead) return;
+                if (occupant.IsInVehicle(vehicle))
+                {
+                    ClientBrain.ShowNotification("~r~Couldn't pull the occupant out.");
+                    return;
+                }
+
+                if (IsInCustody(occupant))
+                {
+                    await ApplyCuffedAnimationAsync(occupant);
+                    if (IsInCustody(occupant))
+                    {
+                        State = ArrestState.Cuffed;
+                        StartFollowTask(occupant);
+                    }
+                }
+
+                ClientBrain.ShowNotification("~g~Occupant pulled out.");
+            }
+            finally
+            {
+                _removingOccupant = false;
+            }
         }
 
         private static Ped? FindNearestRegisteredSuspect()

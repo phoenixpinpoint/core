@@ -73,6 +73,7 @@ namespace FivePRS.Core.Events
         public const string ServerLastPositionRequest = "FivePRS:Server:LastPositionRequest";
         public const string ServerStopIdentify      = "FivePRS:Server:StopIdentify";
         public const string ServerStopPlate         = "FivePRS:Server:StopPlate";
+        public const string ServerPrepareStopPlate  = "FivePRS:Server:PrepareStopPlate";
         public const string ServerRunPlate          = "FivePRS:Server:RunPlate";
         public const string ServerRunPerson         = "FivePRS:Server:RunPerson";
         public const string ServerPlateRead         = "FivePRS:Server:PlateRead";

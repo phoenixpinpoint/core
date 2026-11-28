@@ -22,6 +22,7 @@ namespace FivePRS.Server
         {
             EventHandlers[EventNames.ServerStopIdentify] += new Action<Player, int, bool>(OnStopIdentify);
             EventHandlers[EventNames.ServerStopPlate]    += new Action<Player, string, string, int, bool>(OnStopPlate);
+            EventHandlers[EventNames.ServerPrepareStopPlate] += new Action<Player, string, string, int, bool>(OnPrepareStopPlate);
             EventHandlers[EventNames.ServerRunPlate]     += new Action<Player, string, string, int, bool, bool>(OnRunPlate);
             EventHandlers[EventNames.ServerRunPerson]    += new Action<Player, int, bool>(OnRunPerson);
             EventHandlers[EventNames.ServerPlateRead]    += new Action<Player, string>(OnPlateRead);
@@ -59,6 +60,20 @@ namespace FivePRS.Server
 
         private void OnStopPlate([FromSource] Player player, string plate, string model, int driverSeed, bool driverFemale) =>
             RunStop(player, StopVehicle, street => street.PlateAsync(plate, model, driverSeed, driverFemale));
+
+        private async void OnPrepareStopPlate([FromSource] Player player, string plate, string model, int driverSeed, bool driverFemale)
+        {
+            if (_street is null || !Allow(player, "lookups", l => l.Lookups) || !TryGetOfficer(player, out _)) return;
+
+            try
+            {
+                await _street.PreparePlateAsync(plate, model, StreetProfiles.Person(driverSeed, driverFemale));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Could not prepare vehicle registration for {player.Name}", ex);
+            }
+        }
 
         private async void RunStop(Player player, string kind, Func<StreetService, Task<(LookupResult? Result, string? Error)>> action)
         {

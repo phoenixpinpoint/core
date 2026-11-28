@@ -82,7 +82,7 @@ namespace FivePRS.Police.Callouts
             _spawnPos = World.GetNextPositionOnStreet(roughSpawn);
 
             Data.Description =
-                $"Stolen vehicle reported — plate ~y~{_plate}~w~. Vehicle already in motion. Intercept and stop.";
+                $"Stolen vehicle reported — plate ~y~{_plate}~w~. Respond to its last reported location and intercept.";
         }
 
         public override Vector3 GetDispatchLocation() => _spawnPos;
@@ -91,6 +91,18 @@ namespace FivePRS.Police.Callouts
 
         public override async Task OnCalloutAccepted(CancellationToken ct)
         {
+            var interceptBlip = TrackBlip(World.CreateBlip(_spawnPos));
+            interceptBlip.Sprite = BlipSprite.PersonalVehicleCar;
+            interceptBlip.Color = BlipColor.Red;
+            interceptBlip.Name = $"Last reported location: {_plate}";
+            interceptBlip.ShowRoute = true;
+
+            const float InterceptDistanceM = 60.0f;
+            while (Vector3.Distance(Game.PlayerPed.Position, _spawnPos) > InterceptDistanceM)
+                await Timing.WaitAsync(500, ct);
+
+            ct.ThrowIfCancellationRequested();
+
             var vehModel = new Model(_vehicleModel);
             if (!await vehModel.Request(7_000))
             {
@@ -120,7 +132,9 @@ namespace FivePRS.Police.Callouts
             _driver.BlockPermanentEvents = true;
             _driver.IsInvincible         = false;
 
+            _lastSeenTime = DateTime.UtcNow;
             BeginVehicleFlee();
+            interceptBlip.Delete();
 
             var blip       = TrackBlip(_car.AttachBlip());
             blip.Sprite    = BlipSprite.PersonalVehicleCar;
@@ -171,6 +185,12 @@ namespace FivePRS.Police.Callouts
                 {
                     ClientBrain.ShowNotification(
                         "~o~Vehicle disabled~w~ | Suspect on foot — pursue and arrest!");
+                    await RunFootPursuitAsync(ct);
+                    return;
+                }
+
+                if (!_driver.IsInVehicle(_car))
+                {
                     await RunFootPursuitAsync(ct);
                     return;
                 }

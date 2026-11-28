@@ -27,7 +27,7 @@ namespace FivePRS.Client.Terminal
             new[] { KeyCommands.Lidar, "Toggle lidar gun" },
             new[] { KeyCommands.Cuff, "Cuff" },
             new[] { KeyCommands.Uncuff, "Uncuff" },
-            new[] { KeyCommands.Escort, "Escort to vehicle" },
+            new[] { KeyCommands.Escort, "Place suspect in vehicle / pull NPC out" },
             new[] { KeyCommands.AiCallouts, "Toggle AI callouts" },
         };
 

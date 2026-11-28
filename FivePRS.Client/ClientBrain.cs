@@ -65,7 +65,10 @@ namespace FivePRS.Client
                 var vehicle = Game.PlayerPed.CurrentVehicle;
                 if (vehicle == null || !vehicle.Exists())
                 {
-                    ShowNotification("~r~You must be inside a vehicle to escort a suspect.");
+                    if (LocalPlayerData.IsOnDuty && BaseAgency.Active?.Department == Department.Police)
+                        await ArrestManager.RemoveNearbyOccupantAsync();
+                    else
+                        ShowNotification("~r~You must be inside a vehicle to escort a suspect.");
                     return;
                 }
                 await ArrestManager.EscortToVehicleAsync(vehicle);
@@ -109,7 +112,7 @@ namespace FivePRS.Client
             API.RegisterKeyMapping(KeyCommands.EndCall, "FivePRS: End active callout",        "keyboard", "END");
             API.RegisterKeyMapping(KeyCommands.Cuff,    "FivePRS: Cuff nearest suspect",      "keyboard", "G");
             API.RegisterKeyMapping(KeyCommands.Uncuff,  "FivePRS: Release cuffed suspect",    "keyboard", "");
-            API.RegisterKeyMapping(KeyCommands.Escort,  "FivePRS: Escort suspect to vehicle", "keyboard", "H");
+            API.RegisterKeyMapping(KeyCommands.Escort,  "FivePRS: Place suspect in vehicle / pull NPC out", "keyboard", "H");
             API.RegisterKeyMapping("er_profile",     "FivePRS: View rank and XP",            "keyboard", "F6");
             API.RegisterKeyMapping("er_help",        "FivePRS: Show command list",           "keyboard", "");
 
